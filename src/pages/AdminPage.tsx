@@ -2,7 +2,8 @@ import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { LogOut, Upload, Trash2, Star, StarOff, ImagePlus, Loader2, Save } from "lucide-react";
+import { LogOut, Upload, Trash2, Star, StarOff, ImagePlus, Loader2, Save, Plus, X } from "lucide-react";
+import { parseIds, joinIds } from "@/lib/pixelIds";
 import AdminCategories from "@/components/admin/AdminCategories";
 import AdminFlavors from "@/components/admin/AdminFlavors";
 import AdminSizes from "@/components/admin/AdminSizes";
@@ -36,7 +37,70 @@ const PROMO_LINES = [
   { slug: "low-carb", label: "Lowcarb" },
 ];
 
-type AdminTab = "dashboard" | "relatorios" | "categorias" | "sabores" | "tamanhos" | "galeria-geral" | "depoimentos" | "promocionais" | "pixels";
+// Campo com varios IDs (um input por pixel) + botao para adicionar outro
+function MultiIdField({
+  badge,
+  title,
+  placeholder,
+  help,
+  addLabel,
+  values,
+  onChange,
+}: {
+  badge: React.ReactNode;
+  title: string;
+  placeholder: string;
+  help: string;
+  addLabel: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const update = (i: number, v: string) => onChange(values.map((old, idx) => (idx === i ? v : old)));
+  const remove = (i: number) => {
+    const next = values.filter((_, idx) => idx !== i);
+    onChange(next.length ? next : [""]);
+  };
+  return (
+    <div className="bg-card border border-border rounded-xl p-4 space-y-2">
+      <label className="flex items-center gap-2 font-semibold text-foreground text-sm">
+        {badge}
+        {title}
+      </label>
+      {values.map((value, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <input
+            type="text"
+            placeholder={placeholder}
+            value={value}
+            onChange={(e) => update(i, e.target.value)}
+            className="w-full rounded-lg border border-border bg-muted px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+          />
+          {(values.length > 1 || value) && (
+            <button
+              type="button"
+              onClick={() => remove(i)}
+              aria-label="Remover"
+              className="shrink-0 rounded-lg border border-border p-3 text-muted-foreground hover:text-destructive hover:border-destructive/40"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange([...values, ""])}
+        className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+      >
+        <Plus className="h-4 w-4" />
+        {addLabel}
+      </button>
+      <p className="text-muted-foreground text-xs">{help}</p>
+    </div>
+  );
+}
+
+type AdminTab ="dashboard" | "relatorios" | "categorias" | "sabores" | "tamanhos" | "galeria-geral" | "depoimentos" | "promocionais" | "pixels";
 
 export default function AdminPage() {
   const navigate = useNavigate();
@@ -57,11 +121,18 @@ export default function AdminPage() {
   const [lineUploading, setLineUploading] = useState(false);
 
   // Tracking / pixels state
-  const [trackingData, setTrackingData] = useState({
-    facebook_pixel_id: "",
-    google_analytics_id: "",
-    google_tag_manager_id: "",
-    tiktok_pixel_id: "",
+  // cada campo de ID guarda uma lista (varios pixels); salvo separado por virgula
+  const [trackingData, setTrackingData] = useState<{
+    facebook_pixel_id: string[];
+    google_analytics_id: string[];
+    google_tag_manager_id: string[];
+    tiktok_pixel_id: string[];
+    custom_head_scripts: string;
+  }>({
+    facebook_pixel_id: [""],
+    google_analytics_id: [""],
+    google_tag_manager_id: [""],
+    tiktok_pixel_id: [""],
     custom_head_scripts: "",
   });
   const [trackingLoading, setTrackingLoading] = useState(false);
@@ -127,11 +198,15 @@ export default function AdminPage() {
       .limit(1)
       .single();
     if (!error && data) {
+      const toList = (v: string | null) => {
+        const ids = parseIds(v);
+        return ids.length ? ids : [""];
+      };
       setTrackingData({
-        facebook_pixel_id: data.facebook_pixel_id || "",
-        google_analytics_id: data.google_analytics_id || "",
-        google_tag_manager_id: data.google_tag_manager_id || "",
-        tiktok_pixel_id: data.tiktok_pixel_id || "",
+        facebook_pixel_id: toList(data.facebook_pixel_id),
+        google_analytics_id: toList(data.google_analytics_id),
+        google_tag_manager_id: toList(data.google_tag_manager_id),
+        tiktok_pixel_id: toList(data.tiktok_pixel_id),
         custom_head_scripts: data.custom_head_scripts || "",
       });
     }
@@ -156,10 +231,10 @@ export default function AdminPage() {
     const { error, count } = await supabase
       .from("store_config")
       .update({
-        facebook_pixel_id: trackingData.facebook_pixel_id || null,
-        google_analytics_id: trackingData.google_analytics_id || null,
-        google_tag_manager_id: trackingData.google_tag_manager_id || null,
-        tiktok_pixel_id: trackingData.tiktok_pixel_id || null,
+        facebook_pixel_id: joinIds(trackingData.facebook_pixel_id),
+        google_analytics_id: joinIds(trackingData.google_analytics_id),
+        google_tag_manager_id: joinIds(trackingData.google_tag_manager_id),
+        tiktok_pixel_id: joinIds(trackingData.tiktok_pixel_id),
         custom_head_scripts: trackingData.custom_head_scripts || null,
       })
       .eq("id", configRow.id)
@@ -594,76 +669,48 @@ export default function AdminPage() {
             ) : (
               <div className="space-y-5">
                 {/* Facebook Pixel */}
-                <div className="bg-card border border-border rounded-xl p-4 space-y-2">
-                  <label className="flex items-center gap-2 font-semibold text-foreground text-sm">
-                    <span className="w-6 h-6 rounded bg-blue-600 text-white flex items-center justify-center text-xs font-bold">f</span>
-                    Facebook Pixel ID
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: 123456789012345"
-                    value={trackingData.facebook_pixel_id}
-                    onChange={(e) => setTrackingData((d) => ({ ...d, facebook_pixel_id: e.target.value }))}
-                    className="w-full rounded-lg border border-border bg-muted px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    Encontre seu Pixel ID no Meta Business Suite &gt; Eventos &gt; Fontes de dados.
-                  </p>
-                </div>
+                <MultiIdField
+                  badge={<span className="w-6 h-6 rounded bg-blue-600 text-white flex items-center justify-center text-xs font-bold">f</span>}
+                  title="Facebook Pixel ID"
+                  placeholder="Ex: 123456789012345"
+                  help="Encontre seu Pixel ID no Meta Business Suite > Eventos > Fontes de dados. Todos os pixels recebem os mesmos eventos (PageView, Purchase...)."
+                  addLabel="Adicionar outro pixel da Meta"
+                  values={trackingData.facebook_pixel_id}
+                  onChange={(v) => setTrackingData((d) => ({ ...d, facebook_pixel_id: v }))}
+                />
 
                 {/* Google Analytics */}
-                <div className="bg-card border border-border rounded-xl p-4 space-y-2">
-                  <label className="flex items-center gap-2 font-semibold text-foreground text-sm">
-                    <span className="w-6 h-6 rounded bg-yellow-500 text-white flex items-center justify-center text-xs font-bold">G</span>
-                    Google Analytics (GA4)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: G-XXXXXXXXXX"
-                    value={trackingData.google_analytics_id}
-                    onChange={(e) => setTrackingData((d) => ({ ...d, google_analytics_id: e.target.value }))}
-                    className="w-full rounded-lg border border-border bg-muted px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    ID de medicao do GA4 (formato G-XXXXXXXXXX).
-                  </p>
-                </div>
+                <MultiIdField
+                  badge={<span className="w-6 h-6 rounded bg-yellow-500 text-white flex items-center justify-center text-xs font-bold">G</span>}
+                  title="Google Analytics (GA4)"
+                  placeholder="Ex: G-XXXXXXXXXX"
+                  help="ID de medicao do GA4 (formato G-XXXXXXXXXX)."
+                  addLabel="Adicionar outro GA4"
+                  values={trackingData.google_analytics_id}
+                  onChange={(v) => setTrackingData((d) => ({ ...d, google_analytics_id: v }))}
+                />
 
                 {/* Google Tag Manager */}
-                <div className="bg-card border border-border rounded-xl p-4 space-y-2">
-                  <label className="flex items-center gap-2 font-semibold text-foreground text-sm">
-                    <span className="w-6 h-6 rounded bg-sky-500 text-white flex items-center justify-center text-xs font-bold">T</span>
-                    Google Tag Manager
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: GTM-XXXXXXX"
-                    value={trackingData.google_tag_manager_id}
-                    onChange={(e) => setTrackingData((d) => ({ ...d, google_tag_manager_id: e.target.value }))}
-                    className="w-full rounded-lg border border-border bg-muted px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    ID do container GTM (formato GTM-XXXXXXX).
-                  </p>
-                </div>
+                <MultiIdField
+                  badge={<span className="w-6 h-6 rounded bg-sky-500 text-white flex items-center justify-center text-xs font-bold">T</span>}
+                  title="Google Tag Manager"
+                  placeholder="Ex: GTM-XXXXXXX"
+                  help="ID do container GTM (formato GTM-XXXXXXX)."
+                  addLabel="Adicionar outro container GTM"
+                  values={trackingData.google_tag_manager_id}
+                  onChange={(v) => setTrackingData((d) => ({ ...d, google_tag_manager_id: v }))}
+                />
 
                 {/* TikTok Pixel */}
-                <div className="bg-card border border-border rounded-xl p-4 space-y-2">
-                  <label className="flex items-center gap-2 font-semibold text-foreground text-sm">
-                    <span className="w-6 h-6 rounded bg-black text-white flex items-center justify-center text-xs font-bold">T</span>
-                    TikTok Pixel ID
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: CXXXXXXXXXXXXXXXXX"
-                    value={trackingData.tiktok_pixel_id}
-                    onChange={(e) => setTrackingData((d) => ({ ...d, tiktok_pixel_id: e.target.value }))}
-                    className="w-full rounded-lg border border-border bg-muted px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    Encontre no TikTok Ads Manager &gt; Ativos &gt; Eventos.
-                  </p>
-                </div>
+                <MultiIdField
+                  badge={<span className="w-6 h-6 rounded bg-black text-white flex items-center justify-center text-xs font-bold">T</span>}
+                  title="TikTok Pixel ID"
+                  placeholder="Ex: CXXXXXXXXXXXXXXXXX"
+                  help="Encontre no TikTok Ads Manager > Ativos > Eventos."
+                  addLabel="Adicionar outro pixel do TikTok"
+                  values={trackingData.tiktok_pixel_id}
+                  onChange={(v) => setTrackingData((d) => ({ ...d, tiktok_pixel_id: v }))}
+                />
 
                 {/* Custom Scripts */}
                 <div className="bg-card border border-border rounded-xl p-4 space-y-2">
